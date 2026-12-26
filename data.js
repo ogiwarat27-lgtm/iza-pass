@@ -10,7 +10,7 @@ const G = {
   secTrace: {when:'now', pri:43, min:15, t:'証券会社からの報告書か、配当金の通知を探す', b:'取引残高報告書や年間取引報告書は、郵便か会員ページに届いています。通帳の「配当金」の入金も目印になります。'},
   jasdecMe: {when:'now', fx:'証券会社が、まとめてわかる', pri:44, min:30, t:'それでも証券会社がわからない時は「ほふり」に開示請求', b:'上場株式などの口座がある証券会社・信託銀行の一覧がわかります。本人の請求は1件6,050円、郵送のみ、約2か月。残高や、外国株・債券の口座はわかりません。', src:'証券保管振替機構', url:'https://www.jasdec.com/procedure/shareholders/disclosure/direct/'},
   pension: {when:'now', pri:46, min:20, t:'転職したことがあれば、企業年金の残りを確認', b:'以前の勤め先の企業年金は、請求するまで受け取れません。企業年金連合会か、以前の勤め先に問い合わせます。公的年金の記録は「ねんきんネット」で確認できます。', src:'日本年金機構 ねんきんネット', url:'https://www.nenkin.go.jp/n_net/introduction/unknownrecord.html'},
-  digitalKeep: {when:'now', pri:30, min:10, fx:'ネットの資産に、家族がたどり着ける', t:'IDとパスワードの保管場所を、決めておく', b:'サービス名は、このシートに残りました。IDとパスワードはここには書かず、紙に書いて封をし、置き場所だけを家族に伝えます。', src:'国民生活センター', url:'https://www.kokusen.go.jp/news/data/n-20241120_1.html'},
+  digitalKeep: {when:'now', pri:30, min:10, fx:'ネットの資産に、家族がたどり着ける', t:'IDとパスワードの保管場所を、決めておく', b:'サービス名はこのシートに残りましたので、あとはIDとパスワード。ここには書かず、紙に書いて封をし、置き場所だけを家族に伝えておきましょう。準備をしておかないと、デジタル資産は、本人以外で実態を把握するのがとても困難です。', src:'国民生活センター', url:'https://www.kokusen.go.jp/news/data/n-20241120_1.html'},
   digital: {when:'now', pri:30, min:10, t:'ネット上の資産は、サービス名だけでも残す', b:'郵便物が届かないため、名前があると家族が見つけやすくなります。パスワードはこのシートに書かず、別の場所に保管します。', src:'国民生活センター', url:'https://www.kokusen.go.jp/news/data/n-20241120_1.html'},
 
   souzokuKouza: {when:'iza', cond:'亡くなった後', t:'相続時口座照会', b:'相続人が、どこか1つの金融機関の窓口で申し込みます。本人が生前にマイナンバーを届け出ていた口座だけが対象です。', cost:'5,060円（見つからなくても必要）', limit:'死亡から10年以内', src:'デジタル庁', url:'https://www.digital.go.jp/policies/mynumber_faq_09'},
@@ -113,7 +113,7 @@ const STEPS = [
    lead:'金融機関を選ぶだけで十分です。口座番号は要りません。残高のめやすは任意で、書くとPDFにも載ります。',
    iza:['souzokuKouza', 'jasdecHeir', 'daikin'],
    q:[
-    {id:'main', type:'tri', bal:1, label:'ふだん使う銀行', h:1.5, pick:BANKS, noun:'銀行', clue:BANK_CLUE, yes:['fuban'], maybe:['bankTrace', 'fuban']},
+    {id:'main', type:'tri', bal:1, label:'銀行口座', h:1.5, pick:BANKS, noun:'銀行', clue:BANK_CLUE, yes:['fuban'], maybe:['bankTrace', 'fuban']},
     {id:'net', type:'tri', bal:1, label:'ネット銀行', h:1.5, pick:NETBANKS, noun:'銀行', clue:BANK_CLUE, yes:['digitalKeep'], maybe:['bankTrace', 'digital']},
     {id:'old', type:'tri', bal:1, short:'昔の口座', label:'昔の口座（学生時代、前の勤め先など）', h:1.5, pick:BANKS, noun:'銀行', more:'支店・使っていた時期（任意）', clue:BANK_CLUE, yes:[], maybe:['oldBank']},
     {id:'sec', type:'tri', bal:1, label:'証券口座・NISA', h:1.5, pick:SECS, noun:'証券会社', clue:BANK_CLUE, yes:[], maybe:['secTrace', 'jasdecMe']},
