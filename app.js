@@ -141,12 +141,12 @@ const oyaSec = () => { const {no, list} = oyaAsk();
 
 // ---- 画面 ----
 const views = {
-  start: () => { const go = written(), name = S.last > STEPS.length ? '結果' : STEPS[S.last - 1].name; return `<section class="w hero"><div class="lead"><p>親のことが気になる。でも、口座や保険の話は切り出しにくい。</p><p style="margin-top:10px">だから、まず自分の分から。「自分も書いたよ」のひとことが、親御さんに声をかける自然なきっかけになります。</p>
+  start: () => { const go = written(), name = S.last > STEPS.length ? '結果' : STEPS[S.last - 1].name; return `<section class="w hero"><div class="lead"><p>親のことが気になる。でも、口座や保険の話は切り出しにくい。</p><p style="margin-top:10px">だから、まず自分で書いてみましょう。「自分も書いたよ」のひとこととともに、ご両親に声をかけてみてください。</p>
     <p class="sub" style="margin-top:14px">思い出せないものは「わからない」で大丈夫です。15分ほどで書き終わります。書いた内容は記録されず、ページを閉じると消えます。最後にPDFで残せます。</p>
     <div class="btns"><button class="go" data-do="begin">${go ? '続きから書く' : '書きはじめる'}</button><button class="link" data-do="sample">記入例を見る</button></div>${go ? `<p class="sub" style="margin-top:12px">「${name}」まで進んでいます。</p>` : ''}</div>
     <div class="duo">${pairArt(0, 'join')}</div>
     <figure><div class="page"><p class="serif">手がかりシート</p><dl><div><dt>ふだん使う銀行</dt><dd>ゆうちょ銀行　通帳は寝室の引き出し</dd></div><div><dt>生命保険</dt><dd><span class="may">要確認</span> 会社名が思い出せない。毎月、通帳から引き落とし</dd></div><div><dt>家族が使える窓口</dt><dd>生命保険契約照会制度</dd></div><div><dt>介護を受けたい場所</dt><dd>なるべく自宅</dd></div></dl></div></figure></section>
-    <section class="bridge io"><div class="w"><div><h2>親御さんに聞けるのは、<br>元気な今のうちです</h2><p>使っている銀行も、飲んでいる薬も、本人に聞けば数分でわかります。聞けなくなってからでは、家族が窓口をひとつずつ回って探すことになります。</p></div>
+    <section class="bridge io"><div class="w"><div><h2>ご両親に聞けるのは、<br>元気な今のうちです</h2><p>使っている銀行も、飲んでいる薬も、本人に聞けば数分でわかります。聞けなくなってからでは、家族が窓口をひとつずつ回って探すことになります。</p></div>
       <div>${visitsArt()}<p>年に2回会う親御さんなら、10年で20回。<br>そのうちの1回を、この話に。</p></div></div></section>
     <section class="w about"><div><h2>${STEPS.length}つのことを、順に伺います</h2><p class="sub" style="margin-top:16px">家族が探すのに時間のかかるものから並べています。答えたくない項目は、空けたままで構いません。</p></div><ol class="chap">
     ${STEPS.map((s, i) => `<li><span class="num">${i + 1}</span><h3>${s.name}</h3><span class="sub">${s.min}分</span><p>${s.why}</p></li>`).join('')}</ol></section>`; },
