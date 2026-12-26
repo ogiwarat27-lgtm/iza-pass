@@ -52,7 +52,7 @@ const G = {
   agentSet: {when:'now', fx:'入院給付金を、家族が代わりに請求できる', pri:14, min:20, t:'指定代理請求人を決めて、保険会社に届け出る', b:'本人が請求できない時に、入院給付金などを代わりに請求できる人です。契約の途中でも指定でき、特約の保険料は通常かかりません。指定がないと、本人が意思を伝えられない時に家族が請求できず、成年後見の手続きが必要になって、受け取りが遅れることがあります。対象の給付金と、指定できる人の範囲は、保険会社に確かめます。', ask:'加入中の保険会社', src:'生命保険文化センター', url:'https://www.jili.or.jp/knows_learns/q_a/life_insurance/169.html'},
   agentTell: {when:'now', fx:'請求もれを防げる', pri:13, min:5, t:'指定した人に、請求できることを伝えておく', b:'指定された人が保険のことを知らないと、請求が始まりません。保険会社の名前と、代わりに請求できることを伝えます。', src:'生命保険文化センター', url:'https://www.jili.or.jp/knows_learns/q_a/life_insurance/169.html'},
   agentIza: {when:'iza', cond:'本人が保険金を請求できない時', t:'指定代理請求', b:'事前に指定された人が、入院給付金などを本人に代わって請求できます。このシートの「代わりに請求できる人」を見て、保険会社に連絡します。指定がない時も、請求の方法を保険会社に相談します。', cost:'必要書類は保険会社に確認', src:'生命保険文化センター', url:'https://www.jili.or.jp/knows_learns/q_a/life_insurance/169.html'},
-  dailyIza: {when:'iza', cond:'介護を受けはじめる時', t:'「ふだんの暮らしと好み」を、介護の担当者に見せる', b:'本人が言葉にしにくい時も、好みや習慣がわかると、その人らしい過ごし方を一緒に考えやすくなります。', src:'厚生労働省 意思決定支援ガイドライン', url:'https://www.mhlw.go.jp/content/12300000/001484891.pdf'},
+  dailyIza: {when:'iza', cond:'介護を受けはじめる時', t:'「落ち着くこと」を、介護の担当者に見せる', b:'本人が言葉にしにくい時も、好きな曲やそばに置きたい物、声のかけ方がわかると、安心して過ごせる関わり方を一緒に考えやすくなります。', src:'厚生労働省 意思決定支援ガイドライン', url:'https://www.mhlw.go.jp/content/12300000/001484891.pdf'},
 
   // 世話が必要な相手ごとの案内。どれを出すかは、設問 kin.dep の by と izaBy で決まる
   depAsk: {when:'now', pri:6, min:15, fx:'その日からの世話が途切れない', t:'代わりに頼める人に、了解を得ておく', b:'頼みたい世話の内容と、いつも関わっている人の連絡先を伝えておきます。'},
@@ -194,7 +194,7 @@ const STEPS = [
     {id:'told', type:'one', short:'その人に伝えたか', label:'その人に、頼みたいと伝えましたか', opts:['伝えた', 'まだ', '人が決まっていない'], g:{1:['proxyAsk'], 2:['proxyAsk']}},
     {id:'life', type:'one', short:'延命のための治療', label:'回復が難しい時の、延命のための治療', opts:['できるだけ受けたい', '苦痛をやわらげることを優先', '状況を見て家族と医師に任せる', 'まだ決められない'], g:{}},
     {id:'care', type:'one', short:'介護を受けたい場所', label:'介護が必要になったら、過ごしたい場所', opts:['なるべく自宅', '施設や住み替え', '家族に任せる', 'まだ決められない'], g:{}},
-    {id:'daily', type:'list', label:'ふだんの暮らしと好み', pick:['好きな食べ物・飲み物', '苦手な食べ物', '毎日の習慣', '好きな音楽・テレビ・趣味', '眠り方・お風呂の好み', '呼ばれたい名前', 'されると嫌なこと', ELSE], noun:'項目', more:'例：朝は必ずコーヒー、散歩が好き'},
+    {id:'calm', type:'list', label:'落ち着くこと（好きな曲、そばに置きたい物、声のかけ方）', short:'落ち着くこと', noun:'落ち着くこと', more:'例：昔よく聴いた曲、家族の写真、名前で呼んでもらう'},   // pick がない list は、自由記述だけの欄になる
     {id:'doc', type:'tri', label:'持病・飲んでいる薬・かかりつけ医', h:.5, pick:['かかりつけ医', '持病', '飲んでいる薬', 'アレルギー', '過去の大きな病気・手術'], noun:'項目', more:'病院名・病名・薬の名前など', clue:['お薬手帳', '診察券', 'マイナ保険証'], yes:['drug'], maybe:['drug']},
    ]},
   {id:'home', name:'不動産とお金の管理', fu:'お金の負担', min:2,
@@ -281,7 +281,7 @@ const SAMPLE = {who:'記入例 太郎', sec:780, oya:{bank:1, ins:0, med:0, home
   'bank.main':{v:'yes', list:[{n:'三井住友銀行', z:'100万〜300万円'}, {n:'ゆうちょ銀行', z:'10万〜50万円'}], clue:['通帳・カード'], place:{'通帳・カード':'寝室の引き出し'}}, 'bank.net':{v:'yes', list:[{n:'楽天銀行'}], clue:['スマホのアプリ']},
   'bank.old':{v:'maybe', list:[{n:'信用金庫…', o:'大学の近く', m:'学生時代'}], clue:[]}, 'bank.sec':{v:'maybe', list:[{}], clue:['郵便物']}, 'bank.dc':{v:'maybe', list:[{n:'企業型DC（確定拠出年金）', m:'前の勤め先'}], clue:['以前の勤め先'], place:{'以前の勤め先':'△△株式会社'}}, 'bank.crypto':{v:'yes', list:[{n:'PayPay'}, {n:'Suica・PASMOなど'}], clue:['スマホのアプリ']},
   'ins.life':{v:'maybe', memo:'結婚した時に入った保険', list:[{}], clue:['通帳の引き落とし']}, 'ins.group':{v:'yes', list:[{n:'団体の医療・がん保険'}], clue:['社内ポータル']}, 'ins.kyosai':{v:'no'}, 'ins.sonpo':{v:'yes', list:[{n:'東京海上日動', m:'自動車'}, {n:'共栄火災', m:'火災'}], clue:['更新のお知らせ']}, 'ins.recv':{v:1}, 'ins.agent':{v:'no'},
-  'med.value':{v:[0,1,4]}, 'med.proxy':{list:[{n:'配偶者・パートナー'}]}, 'med.told':{v:1}, 'med.life':{v:3}, 'med.care':{v:0}, 'med.daily':{list:[{n:'毎日の習慣', m:'朝はコーヒーと新聞'}, {n:'されると嫌なこと', m:'大きな声で急かされること'}]}, 'med.doc':{v:'yes', list:[{n:'かかりつけ医', m:'駅前の内科'}, {n:'飲んでいる薬', m:'血圧の薬'}], clue:['お薬手帳']},
+  'med.value':{v:[0,1,4]}, 'med.proxy':{list:[{n:'配偶者・パートナー'}]}, 'med.told':{v:1}, 'med.life':{v:3}, 'med.care':{v:0}, 'med.calm':{list:[{m:'学生時代によく聴いた曲'}, {m:'家族の写真をそばに置く'}]}, 'med.doc':{v:'yes', list:[{n:'かかりつけ医', m:'駅前の内科'}, {n:'飲んでいる薬', m:'血圧の薬'}], clue:['お薬手帳']},
   'home.own':{v:'yes', list:[{n:'神奈川県', m:'○○市'}], clue:['固定資産税の通知書']}, 'home.addr':{v:2}, 'home.land':{v:'maybe', list:[{n:'共有の不動産', m:'祖父の土地'}]}, 'home.loan':{v:'yes', list:[{n:'住宅ローン', m:'三井住友銀行'}], clue:['通帳の引き落とし']}, 'home.hosho':{v:'no'}, 'home.dairi':{v:2},
   'kin.dep':{v:'yes', list:[{n:'子ども', m:'保育園の迎え 18時', w:'配偶者、祖母'}, {n:'ペット', m:'犬の朝夕の散歩', w:'弟'}]}, 'kin.notify':{list:[{n:'学生時代の友人', m:'佐藤さん'}]}, 'kin.style':{v:1}, 'kin.plan':{v:'maybe', memo:'親が互助会に入っていたかもしれない', list:[{}], clue:['郵便物']}, 'kin.grave':{v:'yes', list:[{n:'先祖代々のお墓', m:'長野県のお寺'}], clue:['家族が知っている']},
   'call.first':{list:[{n:'配偶者・パートナー'}, {n:'兄弟姉妹', m:'弟'}]}, 'call.work':{list:[{n:'勤め先（人事・総務）', m:'○○社'}]}, 'call.box':{list:[{n:'通帳・印鑑', m:'寝室の引き出し'}, {n:'契約書・明細', m:'書斎の青いファイル'}]}, 'call.phone':{v:2}, 'pay.power':{v:'yes', list:[{n:'東京電力エナジーパートナー'}], clue:['メール'], place:{'メール':'taro@example.com'}}, 'pay.gas':{v:'yes', list:[{n:'東京ガス'}], clue:['カード明細']}, 'pay.tel':{v:'yes', list:[{n:'ドコモ'}, {n:'ドコモ光'}], clue:['スマホのアプリ']}, 'pay.other':{v:'maybe', list:[{n:'水道'}, {n:'NHK受信料'}], clue:['通帳の引き落とし']},

@@ -124,7 +124,7 @@ const selOpts = (pick, n) => { const o = x => `<option${x === n ? ' selected' : 
 function listHtml(k, id, q, v) {
   const l = v.list?.length ? v.list : [{}];
   return l.map((e, i) => { const at = f => `id="${id}-${i}-${f}" data-q="${k}" data-i="${i}" data-f="${f}" autocomplete="off"`, inp = (f, ph, x = '') => `<input ${at(f)} ${x} aria-label="${ph}" placeholder="${ph}" value="${esc(e[f])}">`;
-    return `<div class="ent"><select ${at('n')} aria-label="${q.noun} ${i + 1}件目"><option value="">${v.v === 'maybe' ? `心当たりの${q.noun}（空欄でも可）` : `${q.noun}を選ぶ`}</option>${selOpts(q.pick, e.n)}</select>${e.n?.endsWith('…') ? inp('o', '名前を入力') : ''}${q.more ? inp('m', q.more) : ''}${q.at ? pickBox(`${id}-${i}-m`, '') : ''}${q.bal ? `<select ${at('z')} class="bal" aria-label="残高のめやす（任意）"><option value="">残高のめやす（任意）</option>${selOpts(BALANCE, e.z)}</select>` : ''}${q.help ? inp('w', q.help, 'class="wide"') : ''}${q.tel ? q.tel === 1 ? inp('t', '電話番号', 'type="tel"') : inp('t', q.tel, 'class="wide"') : ''}${q.fee ? inp('y', '月額・円（任意・およそでOK）', 'class="y" inputmode="numeric"') : ''}${l.length > 1 || Object.values(e).some(Boolean) ? `<button type="button" class="del" data-q="${k}" data-del="${i}" aria-label="${i + 1}件目を消す">消す</button>` : ''}</div>`; }).join('') +
+    return `<div class="ent">${q.pick ? `<select ${at('n')} aria-label="${q.noun} ${i + 1}件目"><option value="">${v.v === 'maybe' ? `心当たりの${q.noun}（空欄でも可）` : `${q.noun}を選ぶ`}</option>${selOpts(q.pick, e.n)}</select>` : ''}${e.n?.endsWith('…') ? inp('o', '名前を入力') : ''}${q.more ? inp('m', q.more) : ''}${q.at ? pickBox(`${id}-${i}-m`, '') : ''}${q.bal ? `<select ${at('z')} class="bal" aria-label="残高のめやす（任意）"><option value="">残高のめやす（任意）</option>${selOpts(BALANCE, e.z)}</select>` : ''}${q.help ? inp('w', q.help, 'class="wide"') : ''}${q.tel ? q.tel === 1 ? inp('t', '電話番号', 'type="tel"') : inp('t', q.tel, 'class="wide"') : ''}${q.fee ? inp('y', '月額・円（任意・およそでOK）', 'class="y" inputmode="numeric"') : ''}${l.length > 1 || Object.values(e).some(Boolean) ? `<button type="button" class="del" data-q="${k}" data-del="${i}" aria-label="${i + 1}件目を消す">消す</button>` : ''}</div>`; }).join('') +
     `<button type="button" class="add" data-q="${k}" data-add="1">もう1件追加</button>`;
 }
 const placeHtml = (k, id, q, v) => {
@@ -262,7 +262,7 @@ document.addEventListener('click', async e => {
       a.list = a.list?.length ? a.list : [{}];
       if (add) a.list.push({});
       else { const t = entry(qq, a.list[+del]); if (t && !await ask(`「${t}」を消しますか`, 'この1件だけが消えます。', '消す', '残す')) return; a.list.splice(+del, 1); }
-      draw(); $(`#${si}-${qi}-${add ? a.list.length - 1 : 0}-n`)?.focus({preventScroll:true}); return;
+      draw(); $(`#${si}-${qi}-${add ? a.list.length - 1 : 0}-${qq.pick ? 'n' : 'm'}`)?.focus({preventScroll:true}); return;
     }
     if (c) a.clue = a.clue?.includes(c) ? a.clue.filter(x => x !== c) : [...(a.clue || []), c];
     else if (qq.type === 'multi') {
