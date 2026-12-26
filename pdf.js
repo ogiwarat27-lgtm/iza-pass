@@ -89,20 +89,27 @@ async function makePdf(R) {
 
   // 本人へ
   y += 3; if (y > 215) { d.addPage(); y = 18; }
+  const gains = g => g.gains.map(([l, t]) => `${l}：${t}`).join('\n');   // 家族への効果
   const item = (g, right) => {
-    need(8 + height(g.b, 9, W - 7));
+    need(8 + height(g.b, 9, W - 7) + (g.gains ? height(gains(g), 8.5, W - 7) : g.loss ? 5 : 0));
     d.setDrawColor(NAVY); d.setLineWidth(.25); d.rect(L, y + .5, 3.4, 3.4);
     if (right) { font(8.5, 0, ORG); d.text(right, L + W, y + 3.4, {align:'right'}); }
     text(g.t, {x:L + 7, w:W - 62, size:10, b:1}); text(g.b, {x:L + 7, w:W - 7, size:8.8});
+    if (g.gains) text(gains(g), {x:L + 7, w:W - 7, size:8.5, c:ORG});
+    if (g.loss && !g.gains) text(`減らせる負担：${g.loss}`, {x:L + 7, w:W - 7, size:8.5, c:ORG});
     if (g.ask) text(`相談先：${g.ask}`, {x:L + 7, w:W - 7, size:8.3, c:SUB}); link(g); y += 1.5;
   };
   h2('ご本人へ：今週の3つ', R.total && `あわせて ${R.total}`);
-  for (const g of R.week) item(g, `${g.min}分ほど${g.fx ? '' : ` → ${g.effect}`}`);
+  for (const g of R.week) item(g, `${g.min}分ほど${g.fx || g.loss ? '' : ` → ${g.effect}`}`);
   text('このシートの置き場所を、家族の1人に伝えてください。時間と金額は、仮の前提による試算です。', {size:8, c:SUB}); y += 3;
   if (R.more.length) {
     h2('もっとしっかり準備したい人向け', '家族への効果が大きい順');
-    for (const g of R.more.slice(0, 3)) item(g, `${g.min}分ほど`);
-    if (R.more.length > 3) { need(16); text('このほかに', {size:9.5, b:1}); text(R.more.slice(3).map(g => '□ ' + g.t).join('　'), {size:8.8}); }
+    for (const g of R.more.slice(0, 3)) item(g, `かける時間 ${g.min}分ほど`);
+    if (R.more.length > 3) { need(24); text('このほかに', {size:9.5, b:1}); y += 1; }
+    for (const g of R.more.slice(3)) {
+      need(6 + height(gains(g), 8.3, W - 7)); d.setDrawColor(NAVY); d.setLineWidth(.25); d.rect(L, y + .5, 3, 3);
+      text(g.t, {x:L + 7, w:W - 7, size:9, b:1}); text(gains(g), {x:L + 7, w:W - 7, size:8.3, c:ORG}); y += 1.2;
+    }
   }
   const n = d.getNumberOfPages();
   for (let i = 1; i <= n; i++) { d.setPage(i); font(7.5, 0, SUB); d.text('いざ準備パス（仮称）　授業用プロトタイプで作成。医療・法律・税務の助言ではありません。', L, 290); d.text(`${i} / ${n}`, L + W, 290, {align:'right'}); }

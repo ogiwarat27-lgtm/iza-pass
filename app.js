@@ -25,6 +25,7 @@ const ask = (t, b, yes, no) => new Promise(ok => {
 const guidesOf = (s, q) => {
   const v = A(s, q);
   if (q.by && v.v === 'yes') { const l = [...new Set((v.list || []).filter(e => e.n).map(e => q.by[e.n] || 'depAsk'))]; return l.length ? l : q.yes; }   // 選んだ相手に合う案内
+  if (q.per && v.v === 'yes' && contracts().some(x => x.e.g === NO_AGENT)) return [...q.yes, ...q.no];
   if (q.type === 'tri') return (v.v && q[v.v]) || [];
   if (q.type === 'one') return q.g[v.v] || [];
   if (q.type === 'multi') return v.v?.length ? q.g['*'] : [];
@@ -39,7 +40,18 @@ const entry = (q, e) => {
   return [name && e.m ? (name.includes('（') ? `${name}：${e.m}` : `${name}（${e.m}）`) : name || e.m || '', e.z && `残高 ${e.z}`, e.w && `頼める人 ${e.w}`, e.t].filter(Boolean).join('　');
 };
 const entries = (q, v) => (v.list || []).map(e => entry(q, e)).filter(Boolean);
-const noteOf = c => c === MAIL ? 'メールアドレス' : OBJECTS[c] && `${OBJECTS[c]}の置き場所`;   // 手がかりごとの追記欄の見出し
+const noteOf = c => NOTES[c]?.[0] || OBJECTS[c] && `${OBJECTS[c]}の置き場所`;   // 手がかりごとの追記欄の見出し
+// 勤め先は、どこかで一度書けば、まだ書いていない欄の初期値になる
+const workOf = c => Object.values(S.a).map(a => a.place?.[c]?.trim()).find(Boolean) || S.a['call.work']?.list?.find(e => e.n === SAME[c] && e.m)?.m || '';
+const placeOf = (v, c) => v.place?.[c] ?? (SAME[c] ? workOf(c) : '');
+// これまでに書いた場所（メール、担当者も同じ仕組み）。選び直して使えるようにする
+const usedOf = c => { const l = Object.values(S.a).flatMap(a => Object.entries(a.place || {}).filter(([x]) => NOTES[c] ? x === c : !NOTES[x]).map(([, t]) => t));
+  if (!NOTES[c]) for (const s of STEPS) for (const q of s.q) if (q.at) l.push(...(A(s, q).list || []).map(e => e.m));
+  return [...new Set(l.map(t => t?.trim()).filter(Boolean))]; };
+const pickBox = (id, c) => `<select class="used" data-for="${id}" data-kind="${esc(c)}" aria-label="前に書いた内容から選ぶ"></select>`;
+const fillUsed = () => document.querySelectorAll('.used').forEach(el => { const now = $('#' + el.dataset.for).value.trim(), l = usedOf(el.dataset.kind).filter(t => t !== now); el.hidden = !l.length; el.innerHTML = `<option value="">前に書いた${NOTES[el.dataset.kind] ? '内容' : '場所'}から選ぶ</option>${l.map(t => `<option>${esc(t)}</option>`).join('')}`; });
+// 指定代理請求人は、上で書いた保険の契約ごとに尋ねる。答えは契約の側（g=続柄、gm=名前）に持たせる
+const contracts = () => STEPS.flatMap(s => s.q.filter(q => q.agent).flatMap(q => { const v = A(s, q); return v.v === 'yes' || v.v === 'maybe' ? (v.list || []).map((e, i) => ({k:`${s.id}.${q.id}`, i, e, name:entry(q, e)})).filter(x => x.name) : []; }));
 const row = (s, q) => {
   const v = A(s, q), label = q.short || q.label;
   if (q.type === 'list') { const l = entries(q, v); return {label, state:l.length ? 'yes' : 'blank', text:l.join('\n')}; }
@@ -47,8 +59,9 @@ const row = (s, q) => {
   if (q.type === 'multi') return {label, state:v.v?.length ? 'yes' : 'blank', text:(v.v || []).map(i => q.opts[i]).join('、')};
   if (!v.v) return {label, state:'blank', text:''};
   if (v.v === 'no') return {label, state:'no', text:'なし'};
-  const l = entries(q, v), many = l.length > 1 && v.list.some(e => e.z || e.w), t = [l.join(many ? '\n' : '、'), v.v === 'maybe' && v.memo].filter(Boolean).join(many ? '\n' : '　'), c = v.clue?.length ? `手がかり：${v.clue.join('、')}` : '';
-  return {label, state:v.v, places:(v.clue || []).filter(noteOf).map(x => ({name:noteOf(x), text:(v.place?.[x] || '').trim()})), text:[t || (v.v === 'yes' ? 'あり' : ''), c].filter(Boolean).join(many ? '\n' : '　')};
+  if (q.bare && v.v === 'maybe') return {label, state:'maybe', text:''};
+  const per = q.per ? contracts().filter(x => x.e.g || x.e.gm).map(x => `${x.name}：${[x.e.g, x.e.gm].filter(Boolean).join('　')}`) : [], l = [...per, ...entries(q, v)], many = l.length > 1 && (per.length || v.list.some(e => e.z || e.w)), t = [l.join(many ? '\n' : '、'), v.v === 'maybe' && v.memo].filter(Boolean).join(many ? '\n' : '　'), c = v.clue?.length ? `手がかり：${v.clue.join('、')}` : '';
+  return {label, state:v.v, places:(v.clue || []).filter(noteOf).map(x => ({name:noteOf(x), text:placeOf(v, x).trim()})), text:[t || (v.v === 'yes' ? 'あり' : ''), c].filter(Boolean).join(many ? '\n' : '　')};
 };
 
 // ---- 減らせる負担の試算 ----
@@ -70,21 +83,31 @@ function estimate() {
   const sv = S.a['pay.subs'] || {}, sub = open.find(x => x.k === 'pay.subs');
   if (sub) sub.yen += EST.sub.fee * EST.sub.count * EST.sub.months;
   else if (sv.v === 'yes') { const l = (sv.list || []).filter(e => e.n || e.o), y = (l.length ? l : [{}]).reduce((t, e) => t + (Number(e.y) || EST.sub.fee), 0) * EST.sub.months; done.yen += y; done.list.push([`サブスクの払いすぎ（${EST.sub.months}か月分）`, y]); }
+  const paid = [];   // 電気・ガス・水道：住む人がいなくなった後も続く支払い
+  for (const u of EST.util.items) {
+    const v = S.a[u.q] || {}, l = (v.list || []).filter(e => e.n), y = u.yen * EST.util.months, o = open.find(x => x.k === u.q);
+    if (u.only && (l.length || v.v === 'yes') && !l.some(e => e.n === u.only)) continue;
+    if (o) o.yen += y; else if (v.v === 'yes') { done.yen += y; paid.push([u.t, y]); }
+  }
+  if (paid.length) done.list.push([`${paid.map(p => p[0]).join('・')}の支払い（平均額の${EST.util.months}か月分）`, paid.reduce((t, p) => t + p[1], 0)]);
   const by = {}; for (const o of open) { const g = by[o.guide || 'blank'] ||= {h:0, yen:0, n:0}; g.h += o.h; g.yen += o.yen; g.n++; }
   const med = STEPS.find(s => s.id === 'med'), wishes = med.q.filter(q => !['doc', 'told'].includes(q.id)).map(q => row(med, q)).filter(r => r.state === 'yes');
   return {clues, done, by, wishes, rest:open.reduce((t, o) => ({h:t.h + o.h, yen:t.yen + o.yen}), {h:0, yen:0}), kouken:S.a['home.dairi']?.v !== 0};
 }
+// 家族への効果を、時間・お金・気持ちに分けて返す。当てはまるものだけ
+const gainsOf = g => { const x = GAIN[g.k] || {}, fee = x.fee && g.e.yen;
+  return [['負担', g.loss], ['時間', x.h && (g.e.h ? `約${num(half(g.e.h) || .5)}時間の節約。` : '') + x.h], ['お金', fee ? (x.fee.includes('{円}') ? x.fee.replace('{円}', `約${yen(g.e.yen)}`) : `約${yen(g.e.yen)}の節約。${x.fee}`) : x.y], ['気持ち', x.m]].filter(([, t]) => t); };
 const result = () => {
   const E = estimate(), seen = new Set(['place']);
   for (const s of STEPS) for (const q of s.q) guidesOf(s, q).forEach(k => seen.add(k));
   const now = [...seen].map(k => ({k, ...G[k]})).filter(g => g.when === 'now').sort((a, b) => a.pri - b.pri);
   const gain = now.filter(g => E.by[g.k]).map(g => ({...g, e:E.by[g.k]}));
   if (E.by.blank) gain.push({k:'blank', min:Math.max(1, Math.ceil(E.by.blank.n / 2)), t:`まだ答えていない${E.by.blank.n}項目に答える`, b:'「わからない」を選ぶだけでも、家族が調べる先が伝わります。', e:E.by.blank});
-  gain.forEach(g => g.effect = amount(g.e)); 
+  gain.forEach(g => g.effect = g.short || amount(g.e));
   // 減らせる負担の大きい順。金額に直せないものは、その後ろに pri の順で並べる
   const care = now.filter(g => !E.by[g.k] && g.k !== 'place').map(g => ({...g, effect:g.fx, e:{h:0, yen:g.k === 'ninni' && E.kouken ? EST.kouken : g.yen || 0}}));
   const big = (a, b) => worth(b.e) - worth(a.e); gain.sort(big); care.sort((a, b) => big(a, b) || a.pri - b.pri);
-  const week = [...gain, ...care].slice(0, 3), more = [...gain, ...care].filter(g => !week.includes(g)).sort(big);
+  const week = [...gain, ...care].slice(0, 3), more = [...gain, ...care].filter(g => !week.includes(g)).sort(big).map(g => ({...g, gains:gainsOf(g)}));
   return {who:S.who, date:new Date().toLocaleDateString('ja-JP', {year:'numeric', month:'long', day:'numeric'}), E, week, more, total:amount(week.filter(g => !g.fx).reduce((t, g) => ({h:t.h + g.e.h, yen:t.yen + g.e.yen}), {h:0, yen:0})),
     sections:STEPS.map(s => ({name:s.name, fu:s.fu, rows:s.q.map(q => row(s, q))})),
     iza:STEPS.flatMap(izaOf)};
@@ -101,14 +124,15 @@ const selOpts = (pick, n) => { const o = x => `<option${x === n ? ' selected' : 
 function listHtml(k, id, q, v) {
   const l = v.list?.length ? v.list : [{}];
   return l.map((e, i) => { const at = f => `id="${id}-${i}-${f}" data-q="${k}" data-i="${i}" data-f="${f}" autocomplete="off"`, inp = (f, ph, x = '') => `<input ${at(f)} ${x} aria-label="${ph}" placeholder="${ph}" value="${esc(e[f])}">`;
-    return `<div class="ent"><select ${at('n')} aria-label="${q.noun} ${i + 1}件目"><option value="">${v.v === 'maybe' ? `心当たりの${q.noun}（空欄でも可）` : `${q.noun}を選ぶ`}</option>${selOpts(q.pick, e.n)}</select>${e.n?.endsWith('…') ? inp('o', '名前を入力') : ''}${q.more ? inp('m', q.more) : ''}${q.bal ? `<select ${at('z')} class="bal" aria-label="残高のめやす（任意）"><option value="">残高のめやす（任意）</option>${selOpts(BALANCE, e.z)}</select>` : ''}${q.help ? inp('w', q.help, 'class="wide"') : ''}${q.tel ? inp('t', '電話番号', 'type="tel"') : ''}${q.fee ? inp('y', '月額・円（任意）', 'class="y" inputmode="numeric"') : ''}${l.length > 1 || Object.values(e).some(Boolean) ? `<button type="button" class="del" data-q="${k}" data-del="${i}" aria-label="${i + 1}件目を消す">消す</button>` : ''}</div>`; }).join('') +
+    return `<div class="ent"><select ${at('n')} aria-label="${q.noun} ${i + 1}件目"><option value="">${v.v === 'maybe' ? `心当たりの${q.noun}（空欄でも可）` : `${q.noun}を選ぶ`}</option>${selOpts(q.pick, e.n)}</select>${e.n?.endsWith('…') ? inp('o', '名前を入力') : ''}${q.more ? inp('m', q.more) : ''}${q.at ? pickBox(`${id}-${i}-m`, '') : ''}${q.bal ? `<select ${at('z')} class="bal" aria-label="残高のめやす（任意）"><option value="">残高のめやす（任意）</option>${selOpts(BALANCE, e.z)}</select>` : ''}${q.help ? inp('w', q.help, 'class="wide"') : ''}${q.tel ? q.tel === 1 ? inp('t', '電話番号', 'type="tel"') : inp('t', q.tel, 'class="wide"') : ''}${q.fee ? inp('y', '月額・円（任意・およそでOK）', 'class="y" inputmode="numeric"') : ''}${l.length > 1 || Object.values(e).some(Boolean) ? `<button type="button" class="del" data-q="${k}" data-del="${i}" aria-label="${i + 1}件目を消す">消す</button>` : ''}</div>`; }).join('') +
     `<button type="button" class="add" data-q="${k}" data-add="1">もう1件追加</button>`;
 }
 const placeHtml = (k, id, q, v) => {
   const l = (v.clue || []).filter(noteOf); if (!l.length) return '';
-  const used = [...new Set(Object.values(S.a).map(a => a.place?.[MAIL]?.trim()).filter(Boolean))];   // 前に書いたアドレスは候補に出す
-  return `<div class="place"><p class="sub">くわしく残すなら（任意）　空欄なら、PDFに手書き用の欄が入ります。</p>${l.map(c => { const n = `${id}-p${q.clue.indexOf(c)}`, m = c === MAIL; return `<label for="${n}"><span>${noteOf(c)}</span><input id="${n}" data-q="${k}" data-place="${c}" ${m ? `inputmode="email" autocapitalize="off" spellcheck="false" list="${n}-l"` : ''} placeholder="${m ? '例：taro@example.com' : '例：寝室の引き出し'}" value="${esc(v.place?.[c])}" autocomplete="off">${m ? `<datalist id="${n}-l">${used.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>` : ''}</label>`; }).join('')}</div>`;
+  return `<div class="place"><p class="sub">くわしく残すなら（任意）　空欄なら、PDFに手書き用の欄が入ります。</p>${l.map(c => { const n = `${id}-p${q.clue.indexOf(c)}`; return `<div><label for="${n}">${noteOf(c)}</label><div class="fill"><input id="${n}" data-q="${k}" data-place="${c}" ${c === MAIL ? 'inputmode="email" autocapitalize="off" spellcheck="false"' : ''} placeholder="${NOTES[c]?.[1] || '例：寝室の引き出し'}" value="${esc(placeOf(v, c))}" autocomplete="off">${pickBox(n, c)}</div></div>`; }).join('')}</div>`;
 };
+// 契約ごとの「代わりに請求できる人」
+const perHtml = l => `<p class="sub">契約ごとに、わかる範囲で選んでください。</p>${l.map(({k, i, e, name}) => { const id = `per-${k.replace('.', '-')}-${i}`, at = f => `id="${id}-${f}" data-q="${k}" data-i="${i}" data-f="${f}"`; return `<div class="per"><p>${esc(name)}</p><div class="ent"><select ${at('g')} aria-label="${esc(name)}の、代わりに請求できる人"><option value="">続柄を選ぶ</option>${selOpts([...REL, NO_AGENT, 'わからない'], e.g)}</select><input ${at('gm')} aria-label="${esc(name)}の、代わりに請求できる人のお名前（任意）" placeholder="お名前（任意）" value="${esc(e.gm)}" autocomplete="off"></div></div>`; }).join('')}`;
 function qBody(s, q) {
   const k = `${s.id}.${q.id}`, v = A(s, q), id = k.replace('.', '-');
   const btn = (val, label, on) => `<button type="button" data-q="${k}" data-v="${val}" aria-pressed="${!!on}">${label}</button>`;
@@ -118,17 +142,18 @@ function qBody(s, q) {
   if (q.type === 'multi') h += `<div class="pick m">${q.opts.map((o, i) => btn(i, o, v.v?.includes(i))).join('')}</div>`;
   if (q.type === 'tri') {
     h += `<div class="seg">${TRI.filter(([x]) => !q.two || x !== 'maybe').map(([x, l]) => btn(x, q.who && WHO[x] || l, v.v === x)).join('')}</div>`;
-    if (v.v === 'yes' || v.v === 'maybe') h += `<div class="more">${listHtml(k, id, q, v)}${v.v === 'maybe' ? `<input id="${id}-memo" data-q="${k}" data-f="memo" aria-label="思い出せること" placeholder="思い出せること（例：結婚した時に入った）" value="${esc(v.memo)}" autocomplete="off">` : ''}${q.clue ? `<div><p class="sub">どこを見ればわかりそうですか（いくつでも選べます）</p><div class="chips">${q.clue.map(c => `<button type="button" data-q="${k}" data-c="${c}" aria-pressed="${!!v.clue?.includes(c)}">${c}</button>`).join('')}</div>${placeHtml(k, id, q, v)}</div>` : ''}</div>`;
+    const per = q.per && v.v === 'yes' ? contracts() : [], own = !per.length || entries(q, v).length;
+    if (v.v === 'yes' || v.v === 'maybe' && !q.bare) h += `<div class="more">${per.length ? perHtml(per) : ''}${own ? listHtml(k, id, q, v) : ''}${v.v === 'maybe' ? `<input id="${id}-memo" data-q="${k}" data-f="memo" aria-label="思い出せること" placeholder="思い出せること（例：結婚した時に入った）" value="${esc(v.memo)}" autocomplete="off">` : ''}${q.clue ? `<div><p class="sub">どこを見ればわかりそうですか（いくつでも選べます）</p><div class="chips">${q.clue.map(c => `<button type="button" data-q="${k}" data-c="${c}" aria-pressed="${!!v.clue?.includes(c)}">${c}</button>`).join('')}</div>${placeHtml(k, id, q, v)}</div>` : ''}</div>`;
   }
   return h + '</fieldset>' + guidesOf(s, q).map(g => G[g]).map(g => `<div class="todo"><h3>${g.t}</h3><p>${g.b}</p>${nowMeta(g)}</div>`).join('');
 }
 
 // 章の終わりに、親御さんのことをひとつだけ尋ねる。答えなくても進める
 const oyaHtml = s => { const v = S.oya[s.id], i = STEPS.indexOf(s), btn = (x, t) => `<button type="button" data-oya="${s.id}" data-val="${x}" aria-pressed="${v === x}">${t}</button>`;
-  return `<div class="oya" id="oya">${pairArt(Math.round(40 * (1 - i / (STEPS.length - 1))))}<div><p class="sub">親御さんのこと</p><h3 class="serif">${s.oya.q}</h3><div class="seg">${btn(1, '知っている')}${btn(0, '知らない')}</div><p role="status">${v === 0 ? `次に話す時に、これだけ聞いてみてください。<q>${s.oya.say}</q>` : v === 1 ? '元気なうちに聞けていることが、いざという時の支えになります。' : ''}</p></div></div>`; };
+  return `<div class="oya" id="oya">${pairArt(Math.round(40 * (1 - i / (STEPS.length - 1))))}<div><p class="sub">親御さんのこと</p><h3 class="serif">${s.oya.q}</h3><div class="seg">${btn(1, '知っている')}${btn(0, '知らない')}</div><div role="status">${v === 0 ? `<p>次に話す時に、これだけ聞いてみてください。<q>${s.oya.say}</q></p>` : ''}${v == null ? '' : `<p class="gt">${v ? '知っていることで、すでに避けられている負担' : '聞いておくと、避けられる負担'}</p><div class="gains">${OYA_GAIN[s.id].map(([l, t]) => `<span><b>${l}</b><span>${t}</span></span>`).join('')}</div>`}</div></div></div>`; };
 const oyaAsk = () => { const l = OYA_ORDER.map(id => STEPS.find(s => s.id === id)); return {no:l.filter(s => S.oya[s.id] === 0), list:[...l.filter(s => S.oya[s.id] === 0), ...l.filter(s => S.oya[s.id] == null)].slice(0, 3)}; };
 const effectOf = g => g.fx || g.effect;
-const moreItem = g => `<details><summary><span>${g.t}<small class="fx">${effectOf(g)}</small></span><small>${mins(g.min)}ほど</small></summary><div><p>${g.b}</p>${g.k === 'ninni' && g.e.yen ? `<p class="sub">約${yen(EST.kouken)}は、判断能力が低下して法定後見になった場合との費用差です（55か月利用のモデル世帯の試算）。</p>` : ''}${nowMeta(g)}${g.k === 'blank' ? '<button class="link" data-do="edit">続きを書く</button>' : ''}</div></details>`;
+const moreItem = g => `<details><summary><span>${g.t}<span class="gains">${g.gains.map(([l, t]) => `<span><b>${l}</b><span>${t}</span></span>`).join('')}</span></span><small>かける時間<br>${mins(g.min)}ほど</small></summary><div><p>${g.b}</p>${g.k === 'ninni' && g.e.yen ? `<p class="sub">約${yen(EST.kouken)}は、判断能力が低下して法定後見になった場合との費用差です（55か月利用のモデル世帯の試算）。</p>` : ''}${nowMeta(g)}${g.k === 'blank' ? '<button class="link" data-do="edit">続きを書く</button>' : ''}</div></details>`;
 // 結果の画面で、親御さんへつなぐ
 const oyaSec = () => { const {no, list} = oyaAsk();
   return `<section class="gift io" id="gift"><div class="w"><div class="gh">${pairArt(0, 'join')}<div><h2>次は、親御さんの番です</h2><p>${no.length ? `親御さんについて、まだ知らないことが${no.length}つありました。` : ''}今日、あなたが残した手がかりと同じものが、親御さんの分にも必要です。聞けるのは、元気な今のうちです。</p></div></div>
@@ -160,10 +185,10 @@ const views = {
       <div><label for="who" class="sub">シートに載せるお名前（任意）</label><input id="who" value="${esc(S.who)}" autocomplete="off">
       <div class="btns" style="margin-top:16px"><button class="go" data-do="pdf">PDFを保存</button><button data-do="print" id="print" hidden>印刷する</button></div><p id="msg" class="sub" role="status">A4サイズです。印刷する時は、保存したPDFを開いてください。</p><p class="sub">保存したら、置き場所を家族の1人に伝えてください。「いざの時はここを見て」の一言で足ります。</p></div></section>
     <section class="plan"><div class="w"><div class="intro"><h2>今週の3つ</h2><p style="margin-top:12px">家族の時間とお金を、いちばん大きく減らせる3つです。難しそうなものは、印を外してください。</p></div>
-      <div>${R.week.map(g => `<div class="act"><input type="checkbox" id="act-${g.k}" data-act="${g.k}" ${S.off.includes(g.k) ? '' : 'checked'}><div><label for="act-${g.k}">${g.t}</label><p>${g.b}</p>${nowMeta(g)}${g.k === 'blank' ? '<button class="link" data-do="edit">続きを書く</button>' : ''}</div><dl><dt>かける時間</dt><dd>${mins(g.min)}ほど</dd><dt>${g.fx ? '家族への効果' : '減らせる負担'}</dt><dd>${effectOf(g)}</dd></dl></div>`).join('')}</div>
+      <div>${R.week.map(g => `<div class="act"><input type="checkbox" id="act-${g.k}" data-act="${g.k}" ${S.off.includes(g.k) ? '' : 'checked'}><div><label for="act-${g.k}">${g.t}</label><p>${g.b}</p>${g.loss ? `<div class="loss"><b>減らせる負担</b><p>${g.loss}</p></div>` : ''}${nowMeta(g)}${g.k === 'blank' ? '<button class="link" data-do="edit">続きを書く</button>' : ''}</div><dl><dt>かける時間</dt><dd>${mins(g.min)}ほど</dd>${g.loss ? '' : `<dt>${g.fx ? '家族への効果' : '減らせる負担'}</dt><dd>${effectOf(g)}</dd>`}</dl></div>`).join('')}</div>
       <div class="tot" id="tot" aria-live="polite">${totHtml(R)}</div></div></section>
     ${oyaSec()}
-    ${R.more.length ? `<section class="w care"><div><h2>もっとしっかり<br>準備したい人向け</h2><p style="margin-top:14px">今週の3つで、最初の一歩としては十分です。</p><p style="margin-top:10px">ただ、介護や相続で苦労した家族を見てきた方、同じ思いをさせたくない方は、この先へ。元気なうちにしか決められないこともあります。</p><p class="sub" style="margin-top:14px">家族への効果が大きい順に並べています。</p></div>
+    ${R.more.length ? `<section class="w care"><div><h2>もっとしっかり<br>準備したい人向け</h2><p style="margin-top:14px">今週の3つで、最初の一歩としては十分です。</p><p style="margin-top:10px">ただ、介護や相続で苦労した家族を見てきた方、同じ思いをさせたくない方は、この先へ。元気なうちにしか決められないこともあります。</p><p class="sub" style="margin-top:14px">各項目に、家族が得られる効果を「時間」「お金」「気持ち」で添えました。効果が大きい順です。時間と金額は、仮の前提による試算です。</p></div>
       <div>${R.more.slice(0, 5).map(moreItem).join('')}${R.more.length > 5 ? `<details class="rest"><summary>あと${R.more.length - 5}件を見る</summary><div>${R.more.slice(5).map(moreItem).join('')}</div></details>` : ''}</div></section>` : ''}
     <section class="w keep"><h2>家族に残る手がかり</h2><div class="cols">${R.sections.map(sheet).join('')}</div><div class="btns"><button data-do="edit">内容を直す</button><button class="link" data-do="again">減らせた負担をもう一度見る</button></div>
       <div style="margin-top:72px"><h2 style="font-size:22px">家族が使える窓口</h2><p class="sub" style="margin-block:8px 16px">PDFの「家族の方へ」に入ります。条件と費用は${CHECKED}に確認</p><div class="help two" style="margin:0">${R.iza.map(izaItem).join('')}</div></div></section>`; },
@@ -173,7 +198,7 @@ function totHtml(R) {
   if (!on.length) return '<p class="sub">印をつけたものの合計が、ここに出ます。</p>';
   return `<p class="sub">選んだ${on.length}つに、${mins(t.m)}ほどかけると</p><div class="r"><p class="sub">家族が探す時間</p><p>約<span class="num">${num(half(t.h))}</span>時間</p></div><div class="r"><p class="sub">家族が払う費用</p><p>${t.y ? `約<span class="num">${t.y >= 1e4 ? num(Math.round(t.y / 1e3) / 10) : num(t.y)}</span>${t.y >= 1e4 ? '万円' : '円'}` : '変わりません'}</p></div><p class="sub" style="margin-top:12px">が減る見込みです。時間も金額に直すと、あわせて約${yen(worth({h:t.h, yen:t.y}))}になります。</p><details style="margin-top:14px"><summary class="sub">計算の前提</summary>${BASIS}</details>`;
 }
-const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>サブスクは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
+const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>サブスクは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>電気・ガス・水道は、住む人がいなくなった後、家族が気づいて止めるまで${EST.util.months}か月分を払う前提です。1か月の平均額は${EST.util.items.map(u => `${u.t}${num(u.yen)}円`).join('、')}です（総務省 家計調査、2025年平均、二人以上の世帯）。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
 const bigNum = e => `<p class="big">${e.h ? `<span><small>約</small><b class="num" data-n="${half(e.h)}">0</b><small>時間</small></span>` : ''}${e.yen ? `<span><small>約</small><b class="num" data-n="${e.yen >= 1e4 ? Math.round(e.yen / 1e3) / 10 : e.yen}">0</b><small>${e.yen >= 1e4 ? '万円' : '円'}</small></span>` : ''}</p>`;
 const spent = () => S.sec >= 60 ? `${Math.round(S.sec / 60)}分` : '数分';
 const REV = [
@@ -202,12 +227,15 @@ function bar() {
 }
 function render(focus) {
   app.innerHTML = S.at === 0 ? views.start() : S.at === DONE ? views.done() : S.at === REVIEW ? revHtml() : views.step(STEPS[S.at - 1]);
-  bar(); const p = $('#print'); if (p) p.hidden = framed || matchMedia('(pointer:coarse)').matches;   // 埋め込み表示では印刷ダイアログが開かない
+  bar(); fillUsed(); const p = $('#print'); if (p) p.hidden = framed || matchMedia('(pointer:coarse)').matches;   // 埋め込み表示では印刷ダイアログが開かない
   if (S.at === REVIEW) countUp();
   app.querySelectorAll('.art').forEach(el => seen ? seen.observe(el) : el.classList.add('in'));
   if (focus) { scrollTo(0, 0); app.querySelector('h2[tabindex]')?.focus({preventScroll:true}); }
 }
 const go = n => { if (n === REVIEW) rev = 0; S.at = n; if (n > 0) S.last = n === REVIEW ? DONE : n; save(true); render(true); };
+const redraw = (s, q) => { $(`#q-${s.id}-${q.id}`).innerHTML = qBody(s, q); fillUsed(); };
+// 保険の契約を書き換えたら、契約ごとの欄も作り直す
+const syncPer = k => { const s = STEPS[S.at - 1], [si, qi] = k.split('.'); if (s?.id === si && s.q.find(q => q.id === qi)?.agent) redraw(s, s.q.find(q => q.per)); };
 const live = () => { const el = $('#live'), z = $('#iza'); if (!el) return; el.innerHTML = sheet(result().sections[S.at - 1]); const l = izaOf(STEPS[S.at - 1]); if (z.childElementCount !== l.length || z.querySelector('summary').textContent !== l[0].t) z.innerHTML = l.map(izaItem).join(''); };
 // 画面に入ったら動きはじめる絵
 const seen = 'IntersectionObserver' in window ? new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) { x.target.classList.add('in'); seen.unobserve(x.target); } }), {threshold:.25}) : null;
@@ -229,7 +257,7 @@ document.addEventListener('click', async e => {
   if (to) return go(+to);
   if (b.dataset.oya) { const k = b.dataset.oya, x = +b.dataset.val; if (S.oya[k] === x) delete S.oya[k]; else S.oya[k] = x; save(true); $('#oya').outerHTML = oyaHtml(STEPS[S.at - 1]); $('#oya .art').classList.add('in', 'still'); $(`[data-val="${x}"]`).focus({preventScroll:true}); return; }
   if (q) {
-    const [si, qi] = q.split('.'), s = STEPS.find(x => x.id === si), qq = s.q.find(x => x.id === qi), a = S.a[q] ||= {}, draw = () => { save(); $(`#q-${si}-${qi}`).innerHTML = qBody(s, qq); live(); };
+    const [si, qi] = q.split('.'), s = STEPS.find(x => x.id === si), qq = s.q.find(x => x.id === qi), a = S.a[q] ||= {}, draw = () => { save(); redraw(s, qq); syncPer(q); live(); };
     if (add || del != null) {
       a.list = a.list?.length ? a.list : [{}];
       if (add) a.list.push({});
@@ -260,7 +288,8 @@ document.addEventListener('click', async e => {
   if (act === 'copy') { const m = $('#cmsg'); try { await navigator.clipboard.writeText($('#gmsg').value); m.textContent = 'コピーしました。'; } catch { $('#gmsg').select(); m.textContent = '文面を選択しました。長押しか Ctrl+C でコピーしてください。'; } }
 });
 document.addEventListener('input', e => {
-  const {q, f, i, act, place} = e.target.dataset;
+  const {q, f, i, act, place} = e.target.dataset, to = e.target.dataset.for;
+  if (to) { const x = $('#' + to); if (e.target.value) { x.value = e.target.value; x.dispatchEvent(new Event('input', {bubbles:true})); } fillUsed(); x.focus({preventScroll:true}); return; }
   if (e.target.id === 'who') { S.who = e.target.value; save(); }
   if (act) { S.off = e.target.checked ? S.off.filter(x => x !== act) : [...S.off, act]; save(true); $('#tot').innerHTML = totHtml(result()); }
   if (!q) return;
@@ -268,8 +297,11 @@ document.addEventListener('input', e => {
   const a = S.a[q] ||= {}, val = f === 'y' ? e.target.value.normalize('NFKC').replace(/\D/g, '') : e.target.value;
   if (i == null) a[f] = val; else { a.list = a.list?.length ? a.list : [{}]; a.list[+i][f] = val; }
   save(); live();
-  if (f === 'n') { const id = e.target.id, [si, qi] = q.split('.'), s = STEPS.find(x => x.id === si); $(`#q-${si}-${qi}`).innerHTML = qBody(s, s.q.find(x => x.id === qi)); $('#' + id).focus({preventScroll:true}); }
+  if (f === 'n') { const id = e.target.id, [si, qi] = q.split('.'), s = STEPS.find(x => x.id === si), c = Object.keys(SAME).find(x => SAME[x] === val), x = a.list?.[+i]; if (q === 'call.work' && c && !x.m) x.m = workOf(c); redraw(s, s.q.find(x => x.id === qi)); live(); $('#' + id).focus({preventScroll:true}); }
+  if (f === 'g') { const s = STEPS[S.at - 1], id = e.target.id; redraw(s, s.q.find(x => x.per)); $('#' + id).focus({preventScroll:true}); }
+  else if (i != null && f !== 'gm') syncPer(q);
 });
+document.addEventListener('change', e => { if (e.target.dataset.place || e.target.dataset.f === 'm') fillUsed(); });
 setInterval(() => { if (S.at > 0 && S.at < REVIEW && !document.hidden) { S.sec++; if (S.sec % 5 === 0) save(true); } }, 1000);
 
 render();
