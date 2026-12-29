@@ -1,7 +1,7 @@
 {
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
-const blank = () => ({at:0, last:1, ver:3, who:'', a:{}, sec:0, off:[], oya:{}});
+const blank = () => ({at:0, last:1, ver:4, who:'', a:{}, sec:0, off:[], oya:{}});
 let S = blank(), rev = 0, raf = 0;   // at: 0=表紙 1〜7=各章 REVIEW=振り返り DONE=結果 ／ off: 計算から外した行動
 const DONE = STEPS.length + 1, REVIEW = STEPS.length + .5, framed = window.self !== window.top;
 const A = (s, q) => S.a[`${s.id}.${q.id}`] || {};
@@ -24,15 +24,16 @@ const ask = (t, b, yes, no) => new Promise(ok => {
 // ---- 回答の読み取り ----
 const guidesOf = (s, q) => {
   const v = A(s, q);
-  if (q.by && v.v === 'yes') { const l = [...new Set((v.list || []).filter(e => e.n).map(e => q.by[e.n] || 'depAsk'))]; return l.length ? l : q.yes; }   // 選んだ相手に合う案内
+  if (q.by && v.v === 'yes') { const l = (v.list || []).filter(e => e.n); return l.length ? [...new Set(l.map(e => e.n in q.by ? q.by[e.n] : 'depAsk').filter(Boolean))] : q.yes; }   // 選んだ相手に合う案内。null は案内なし
   if (q.per && v.v === 'yes' && contracts().some(x => x.e.g === NO_AGENT)) return [...q.yes, ...q.no];
   if (q.type === 'tri') return (v.v && q[v.v]) || [];
+  if (q.type === 'set') return setRows(q, v).some(x => x.n === UNKNOWN) ? q.maybe : [];
   if (q.type === 'one') return q.g[v.v] || [];
   if (q.type === 'multi') return v.v?.length ? q.g['*'] : [];
   return [];
 };
 // 家族向けの窓口。ペットの案内は、ペットを選んだ時だけ出す
-const izaOf = s => s.iza.flatMap(k => { if (k !== 'depIza') return [k]; const l = guidesOf(s, s.q.find(q => q.by)), pet = l.includes('depPet'); return [...(!pet || l.length > 1 ? ['depIza'] : []), ...(pet ? ['depPetIza'] : [])]; }).map(k => G[k]);
+const izaOf = s => s.iza.flatMap(k => { if (k !== 'depIza') return [k]; const q = s.q.find(q => q.by), v = A(s, q), l = v.v === 'yes' ? (v.list || []).filter(e => e.n).map(e => e.n) : [], pet = l.includes('ペット'); return [...(!pet || l.some(n => n !== 'ペット') ? ['depIza'] : []), ...(pet ? ['depPetIza'] : [])]; }).map(k => G[k]);
 // 1件分の表記。「…」で終わる選択肢は、記入された名前に置き換える
 const entry = (q, e) => {
   const other = e.n?.endsWith('…'), base = other ? e.n.slice(0, -1) : e.n || '';
@@ -50,18 +51,23 @@ const usedOf = c => { const l = Object.values(S.a).flatMap(a => Object.entries(a
   return [...new Set(l.map(t => t?.trim()).filter(Boolean))]; };
 const pickBox = (id, c) => `<select class="used" data-for="${id}" data-kind="${esc(c)}" aria-label="前に書いた内容から選ぶ"></select>`;
 const fillUsed = () => document.querySelectorAll('.used').forEach(el => { const now = $('#' + el.dataset.for).value.trim(), l = usedOf(el.dataset.kind).filter(t => t !== now); el.hidden = !l.length; el.innerHTML = `<option value="">前に書いた${NOTES[el.dataset.kind] ? '内容' : '場所'}から選ぶ</option>${l.map(t => `<option>${esc(t)}</option>`).join('')}`; });
+const placesOf = v => (v.clue || []).filter(noteOf).map(x => ({name:noteOf(x), text:placeOf(v, x).trim()}));
 // 指定代理請求人は、上で書いた保険の契約ごとに尋ねる。答えは契約の側（g=続柄、gm=名前）に持たせる
 const contracts = () => STEPS.flatMap(s => s.q.filter(q => q.agent).flatMap(q => { const v = A(s, q); return v.v === 'yes' || v.v === 'maybe' ? (v.list || []).map((e, i) => ({k:`${s.id}.${q.id}`, i, e, name:entry(q, e)})).filter(x => x.name) : []; }));
+// 決まった欄が並ぶ設問（電気・ガス・水道）の、記入済みの欄
+const setRows = (q, v) => q.rows.map((x, i) => { const e = v.list?.[i] || {}; return {t:x.t, n:e.n, text:e.n === UNKNOWN || e.n === UNUSED ? e.n : entry(q, e)}; });
+const known = x => x.n && x.n !== UNKNOWN;
 const row = (s, q) => {
   const v = A(s, q), label = q.short || q.label;
   if (q.type === 'list') { const l = entries(q, v); return {label, state:l.length ? 'yes' : 'blank', text:l.join('\n')}; }
+  if (q.type === 'set') { const l = setRows(q, v).filter(x => x.n), c = v.clue?.length ? [`手がかり：${v.clue.join('、')}`] : []; return {label, state:!l.length ? 'blank' : l.every(known) ? 'yes' : 'maybe', places:l.length ? placesOf(v) : [], text:l.length ? [...l.map(x => `${x.t}：${x.text}`), ...c].join('\n') : ''}; }
   if (q.type === 'one') return {label, state:v.v == null ? 'blank' : 'yes', text:q.opts[v.v] || ''};
   if (q.type === 'multi') return {label, state:v.v?.length ? 'yes' : 'blank', text:(v.v || []).map(i => q.opts[i]).join('、')};
   if (!v.v) return {label, state:'blank', text:''};
   if (v.v === 'no') return {label, state:'no', text:'なし'};
   if (q.bare && v.v === 'maybe') return {label, state:'maybe', text:''};
   const per = q.per ? contracts().filter(x => x.e.g || x.e.gm).map(x => `${x.name}：${[x.e.g, x.e.gm].filter(Boolean).join('　')}`) : [], l = [...per, ...entries(q, v)], many = l.length > 1 && (per.length || v.list.some(e => e.z || e.w)), t = [l.join(many ? '\n' : '、'), v.v === 'maybe' && v.memo].filter(Boolean).join(many ? '\n' : '　'), c = v.clue?.length ? `手がかり：${v.clue.join('、')}` : '';
-  return {label, state:v.v, places:(v.clue || []).filter(noteOf).map(x => ({name:noteOf(x), text:placeOf(v, x).trim()})), text:[t || (v.v === 'yes' ? 'あり' : ''), c].filter(Boolean).join(many ? '\n' : '　')};
+  return {label, state:v.v, places:placesOf(v), text:[t || (v.v === 'yes' ? 'あり' : ''), c].filter(Boolean).join(many ? '\n' : '　')};
 };
 
 // ---- 減らせる負担の試算 ----
@@ -75,23 +81,19 @@ function estimate() {
   for (const s of STEPS) for (const q of s.q) {
     const k = `${s.id}.${q.id}`, r = row(s, q), v = A(s, q); if (r.state !== 'blank') clues++;
     if (!q.h) continue;
-    const got = q.type === 'one' ? (q.ok.includes(v.v) ? 1 : 0) : r.state === 'yes' || r.state === 'no' ? 1 : r.state === 'maybe' && r.text ? .5 : 0;
+    const got = q.type === 'set' ? setRows(q, v).filter(known).length / q.rows.length : q.type === 'one' ? (q.ok.includes(v.v) ? 1 : 0) : r.state === 'yes' || r.state === 'no' ? 1 : r.state === 'maybe' && r.text ? .5 : 0;
     state[k] = got; done.h += q.h * got;
     if (got < 1) open.push({k, h:q.h * (1 - got), yen:0, guide:r.state === 'blank' ? null : guidesOf(s, q)[0]});
   }
   for (const f of EST.fees) { const o = open.find(x => f.q.includes(x.k)); if (o) o.yen += f.yen; else { done.yen += f.yen; done.list.push([f.t, f.yen]); } }
   const sv = S.a['pay.subs'] || {}, sub = open.find(x => x.k === 'pay.subs');
   if (sub) sub.yen += EST.sub.fee * EST.sub.count * EST.sub.months;
-  else if (sv.v === 'yes') { const l = (sv.list || []).filter(e => e.n || e.o), y = (l.length ? l : [{}]).reduce((t, e) => t + (Number(e.y) || EST.sub.fee), 0) * EST.sub.months; done.yen += y; done.list.push([`サブスクの払いすぎ（${EST.sub.months}か月分）`, y]); }
-  const paid = [];   // 電気・ガス・水道：住む人がいなくなった後も続く支払い
-  for (const u of EST.util.items) {
-    const v = S.a[u.q] || {}, l = (v.list || []).filter(e => e.n), y = u.yen * EST.util.months, o = open.find(x => x.k === u.q);
-    if (u.only && (l.length || v.v === 'yes') && !l.some(e => e.n === u.only)) continue;
-    if (o) o.yen += y; else if (v.v === 'yes') { done.yen += y; paid.push([u.t, y]); }
-  }
+  else if (sv.v === 'yes') { const l = (sv.list || []).filter(e => e.n || e.o), y = (l.length ? l : [{}]).reduce((t, e) => t + (Number(e.y) || EST.sub.fee), 0) * EST.sub.months; done.yen += y; done.list.push([`毎月払いのサービス（${EST.sub.months}か月分）`, y]); }
+  const paid = [], line = STEPS.flatMap(s => s.q).find(q => q.type === 'set'), lo = open.find(x => x.k === 'pay.line');   // 電気・ガス・水道：住む人がいなくなった後も続く支払い
+  setRows(line, S.a['pay.line'] || {}).forEach((x, i) => { const u = EST.util.items[i], y = u.yen * EST.util.months; if (x.n === UNUSED) return; if (known(x)) { done.yen += y; paid.push([u.t, y]); } else lo.yen += y; });
   if (paid.length) done.list.push([`${paid.map(p => p[0]).join('・')}の支払い（平均額の${EST.util.months}か月分）`, paid.reduce((t, p) => t + p[1], 0)]);
   const by = {}; for (const o of open) { const g = by[o.guide || 'blank'] ||= {h:0, yen:0, n:0}; g.h += o.h; g.yen += o.yen; g.n++; }
-  const med = STEPS.find(s => s.id === 'med'), wishes = med.q.filter(q => !['doc', 'told'].includes(q.id)).map(q => row(med, q)).filter(r => r.state === 'yes');
+  const med = STEPS.find(s => s.id === 'med'), wishes = med.q.filter(q => q.id !== 'doc').map(q => row(med, q)).filter(r => r.state === 'yes');
   return {clues, done, by, wishes, rest:open.reduce((t, o) => ({h:t.h + o.h, yen:t.yen + o.yen}), {h:0, yen:0}), kouken:S.a['home.dairi']?.v !== 0};
 }
 // 家族への効果を、時間・お金・気持ちに分けて返す。当てはまるものだけ
@@ -105,7 +107,7 @@ const result = () => {
   if (E.by.blank) gain.push({k:'blank', min:Math.max(1, Math.ceil(E.by.blank.n / 2)), t:`まだ答えていない${E.by.blank.n}項目に答える`, b:'「わからない」を選ぶだけでも、家族が調べる先が伝わります。', e:E.by.blank});
   gain.forEach(g => g.effect = g.short || amount(g.e));
   // 減らせる負担の大きい順。金額に直せないものは、その後ろに pri の順で並べる
-  const care = now.filter(g => !E.by[g.k] && g.k !== 'place').map(g => ({...g, effect:g.fx, e:{h:0, yen:g.k === 'ninni' && E.kouken ? EST.kouken : g.yen || 0}}));
+  const care = now.filter(g => !E.by[g.k] && g.k !== 'place').map(g => ({...g, fx:g.fx || GAIN[g.k].h, e:{h:0, yen:g.k === 'ninni' && E.kouken ? EST.kouken : g.yen || 0}}));
   const big = (a, b) => worth(b.e) - worth(a.e); gain.sort(big); care.sort((a, b) => big(a, b) || a.pri - b.pri);
   const week = [...gain, ...care].slice(0, 3), more = [...gain, ...care].filter(g => !week.includes(g)).sort(big).map(g => ({...g, gains:gainsOf(g)}));
   return {who:S.who, date:new Date().toLocaleDateString('ja-JP', {year:'numeric', month:'long', day:'numeric'}), E, week, more, total:amount(week.filter(g => !g.fx).reduce((t, g) => ({h:t.h + g.e.h, yen:t.yen + g.e.yen}), {h:0, yen:0})),
@@ -133,17 +135,20 @@ const placeHtml = (k, id, q, v) => {
 };
 // 契約ごとの「代わりに請求できる人」
 const perHtml = l => `<p class="sub">契約ごとに、わかる範囲で選んでください。</p>${l.map(({k, i, e, name}) => { const id = `per-${k.replace('.', '-')}-${i}`, at = f => `id="${id}-${f}" data-q="${k}" data-i="${i}" data-f="${f}"`; return `<div class="per"><p>${esc(name)}</p><div class="ent"><select ${at('g')} aria-label="${esc(name)}の、代わりに請求できる人"><option value="">続柄を選ぶ</option>${selOpts([...REL, NO_AGENT, 'わからない'], e.g)}</select><input ${at('gm')} aria-label="${esc(name)}の、代わりに請求できる人のお名前（任意）" placeholder="お名前（任意）" value="${esc(e.gm)}" autocomplete="off"></div></div>`; }).join('')}`;
+const clueHtml = (k, id, q, v) => `<div><p class="sub">どこを見ればわかりそうですか（いくつでも選べます）</p><div class="chips">${q.clue.map(c => `<button type="button" data-q="${k}" data-c="${c}" aria-pressed="${!!v.clue?.includes(c)}">${c}</button>`).join('')}</div>${placeHtml(k, id, q, v)}</div>`;
+const setHtml = (k, id, q, v) => `<div class="more" style="margin-top:0"><div class="set">${q.rows.map((x, i) => { const e = v.list?.[i] || {}, at = f => `id="${id}-${i}-${f}" data-q="${k}" data-i="${i}" data-f="${f}"`; return `<div><label for="${id}-${i}-n">${x.t}</label><div class="ent"><select ${at('n')}><option value="">契約先を選ぶ</option><option${e.n === UNKNOWN ? ' selected' : ''}>${UNKNOWN}</option>${x.none ? `<option${e.n === UNUSED ? ' selected' : ''}>${UNUSED}</option>` : ''}${selOpts(x.pick, e.n)}</select>${e.n?.endsWith('…') ? `<input ${at('o')} aria-label="${x.t}の契約先の名前" placeholder="名前を入力" value="${esc(e.o)}" autocomplete="off">` : ''}</div></div>`; }).join('')}</div>${v.list?.some(e => e.n) ? clueHtml(k, id, q, v) : ''}</div>`;
 function qBody(s, q) {
   const k = `${s.id}.${q.id}`, v = A(s, q), id = k.replace('.', '-');
   const btn = (val, label, on) => `<button type="button" data-q="${k}" data-v="${val}" aria-pressed="${!!on}">${label}</button>`;
   let h = `<fieldset><legend>${q.label}</legend>`;
   if (q.type === 'list') h += `<div class="more" style="margin-top:0">${listHtml(k, id, q, v)}</div>`;
+  if (q.type === 'set') h += setHtml(k, id, q, v);
   if (q.type === 'one') h += `<div class="pick">${q.opts.map((o, i) => btn(i, o, v.v === i)).join('')}</div>`;
   if (q.type === 'multi') h += `<div class="pick m">${q.opts.map((o, i) => btn(i, o, v.v?.includes(i))).join('')}</div>`;
   if (q.type === 'tri') {
     h += `<div class="seg">${TRI.filter(([x]) => !q.two || x !== 'maybe').map(([x, l]) => btn(x, q.who && WHO[x] || l, v.v === x)).join('')}</div>`;
     const per = q.per && v.v === 'yes' ? contracts() : [], own = !per.length || entries(q, v).length;
-    if (v.v === 'yes' || v.v === 'maybe' && !q.bare) h += `<div class="more">${per.length ? perHtml(per) : ''}${own ? listHtml(k, id, q, v) : ''}${v.v === 'maybe' ? `<input id="${id}-memo" data-q="${k}" data-f="memo" aria-label="思い出せること" placeholder="思い出せること（例：結婚した時に入った）" value="${esc(v.memo)}" autocomplete="off">` : ''}${q.clue ? `<div><p class="sub">どこを見ればわかりそうですか（いくつでも選べます）</p><div class="chips">${q.clue.map(c => `<button type="button" data-q="${k}" data-c="${c}" aria-pressed="${!!v.clue?.includes(c)}">${c}</button>`).join('')}</div>${placeHtml(k, id, q, v)}</div>` : ''}</div>`;
+    if (v.v === 'yes' || v.v === 'maybe' && !q.bare) h += `<div class="more">${per.length ? perHtml(per) : ''}${own ? listHtml(k, id, q, v) : ''}${v.v === 'maybe' ? `<input id="${id}-memo" data-q="${k}" data-f="memo" aria-label="思い出せること" placeholder="思い出せること（例：結婚した時に入った）" value="${esc(v.memo)}" autocomplete="off">` : ''}${q.clue ? clueHtml(k, id, q, v) : ''}</div>`;
   }
   return h + '</fieldset>' + guidesOf(s, q).map(g => G[g]).map(g => `<div class="todo"><h3>${g.t}</h3><p>${g.b}</p>${nowMeta(g)}</div>`).join('');
 }
@@ -198,7 +203,7 @@ function totHtml(R) {
   if (!on.length) return '<p class="sub">印をつけたものの合計が、ここに出ます。</p>';
   return `<p class="sub">選んだ${on.length}つに、${mins(t.m)}ほどかけると</p><div class="r"><p class="sub">家族が探す時間</p><p>約<span class="num">${num(half(t.h))}</span>時間</p></div><div class="r"><p class="sub">家族が払う費用</p><p>${t.y ? `約<span class="num">${t.y >= 1e4 ? num(Math.round(t.y / 1e3) / 10) : num(t.y)}</span>${t.y >= 1e4 ? '万円' : '円'}` : '変わりません'}</p></div><p class="sub" style="margin-top:12px">が減る見込みです。時間も金額に直すと、あわせて約${yen(worth({h:t.h, yen:t.y}))}になります。</p><details style="margin-top:14px"><summary class="sub">計算の前提</summary>${BASIS}</details>`;
 }
-const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>サブスクは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>電気・ガス・水道は、住む人がいなくなった後、家族が気づいて止めるまで${EST.util.months}か月分を払う前提です。1か月の平均額は${EST.util.items.map(u => `${u.t}${num(u.yen)}円`).join('、')}です（総務省 家計調査、2025年平均、二人以上の世帯）。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
+const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>毎月払いのサービスは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>電気・ガス・水道は、住む人がいなくなった後、家族が気づいて止めるまで${EST.util.months}か月分を払う前提です。1か月の平均額は${EST.util.items.map(u => `${u.t}${num(u.yen)}円`).join('、')}です（総務省 家計調査、2025年平均、二人以上の世帯）。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
 const bigNum = e => `<p class="big">${e.h ? `<span><small>約</small><b class="num" data-n="${half(e.h)}">0</b><small>時間</small></span>` : ''}${e.yen ? `<span><small>約</small><b class="num" data-n="${e.yen >= 1e4 ? Math.round(e.yen / 1e3) / 10 : e.yen}">0</b><small>${e.yen >= 1e4 ? '万円' : '円'}</small></span>` : ''}</p>`;
 const spent = () => S.sec >= 60 ? `${Math.round(S.sec / 60)}分` : '数分';
 const REV = [
@@ -295,7 +300,7 @@ document.addEventListener('input', e => {
   if (!q) return;
   if (place) { ((S.a[q] ||= {}).place ||= {})[place] = e.target.value; save(); live(); return; }
   const a = S.a[q] ||= {}, val = f === 'y' ? e.target.value.normalize('NFKC').replace(/\D/g, '') : e.target.value;
-  if (i == null) a[f] = val; else { a.list = a.list?.length ? a.list : [{}]; a.list[+i][f] = val; }
+  if (i == null) a[f] = val; else { a.list = a.list?.length ? a.list : (STEPS.flatMap(s => s.q.map(x => [`${s.id}.${x.id}`, x])).find(([k]) => k === q)[1].rows || [0]).map(() => ({})); a.list[+i][f] = val; }
   save(); live();
   if (f === 'n') { const id = e.target.id, [si, qi] = q.split('.'), s = STEPS.find(x => x.id === si), c = Object.keys(SAME).find(x => SAME[x] === val), x = a.list?.[+i]; if (q === 'call.work' && c && !x.m) x.m = workOf(c); redraw(s, s.q.find(x => x.id === qi)); live(); $('#' + id).focus({preventScroll:true}); }
   if (f === 'g') { const s = STEPS[S.at - 1], id = e.target.id; redraw(s, s.q.find(x => x.per)); $('#' + id).focus({preventScroll:true}); }
