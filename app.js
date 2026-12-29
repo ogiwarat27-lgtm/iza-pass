@@ -37,7 +37,7 @@ const izaOf = s => s.iza.flatMap(k => { if (k !== 'depIza') return [k]; const q 
 // 1件分の表記。「…」で終わる選択肢は、記入された名前に置き換える
 const entry = (q, e) => {
   const other = e.n?.endsWith('…'), base = other ? e.n.slice(0, -1) : e.n || '';
-  const name = other && e.o ? (base === 'その他' ? e.o : `${base}：${e.o}`) : base === 'その他' ? '' : base;
+  const name = other && e.o ? (base === 'その他' ? e.o : `${base.replace(/（.*）$/, '')}：${e.o}`) : base === 'その他' ? '' : base;
   return [name && e.m ? (name.includes('（') ? `${name}：${e.m}` : `${name}（${e.m}）`) : name || e.m || '', e.z && `残高 ${e.z}`, e.w && `頼める人 ${e.w}`, e.t].filter(Boolean).join('　');
 };
 const entries = (q, v) => (v.list || []).map(e => entry(q, e)).filter(Boolean);
@@ -88,7 +88,7 @@ function estimate() {
   for (const f of EST.fees) { const o = open.find(x => f.q.includes(x.k)); if (o) o.yen += f.yen; else { done.yen += f.yen; done.list.push([f.t, f.yen]); } }
   const sv = S.a['pay.subs'] || {}, sub = open.find(x => x.k === 'pay.subs');
   if (sub) sub.yen += EST.sub.fee * EST.sub.count * EST.sub.months;
-  else if (sv.v === 'yes') { const l = (sv.list || []).filter(e => e.n || e.o), y = (l.length ? l : [{}]).reduce((t, e) => t + (Number(e.y) || EST.sub.fee), 0) * EST.sub.months; done.yen += y; done.list.push([`毎月払いのサービス（${EST.sub.months}か月分）`, y]); }
+  else if (sv.v === 'yes') { const l = (sv.list || []).filter(e => e.n || e.o), y = (l.length ? l : [{}]).reduce((t, e) => t + (Number(e.y) || EST.sub.fee), 0) * EST.sub.months; done.yen += y; done.list.push([`会員費・サブスクなど（${EST.sub.months}か月分）`, y]); }
   const paid = [], line = STEPS.flatMap(s => s.q).find(q => q.type === 'set'), lo = open.find(x => x.k === 'pay.line');   // 電気・ガス・水道：住む人がいなくなった後も続く支払い
   setRows(line, S.a['pay.line'] || {}).forEach((x, i) => { const u = EST.util.items[i], y = u.yen * EST.util.months; if (x.n === UNUSED) return; if (known(x)) { done.yen += y; paid.push([u.t, y]); } else lo.yen += y; });
   if (paid.length) done.list.push([`${paid.map(p => p[0]).join('・')}の支払い（平均額の${EST.util.months}か月分）`, paid.reduce((t, p) => t + p[1], 0)]);
@@ -98,7 +98,7 @@ function estimate() {
 }
 // 家族への効果を、時間・お金・気持ちに分けて返す。当てはまるものだけ
 const gainsOf = g => { const x = GAIN[g.k] || {}, fee = x.fee && g.e.yen;
-  return [['負担', g.loss], ['時間', x.h && (g.e.h ? `約${num(half(g.e.h) || .5)}時間の節約。` : '') + x.h], ['お金', fee ? (x.fee.includes('{円}') ? x.fee.replace('{円}', `約${yen(g.e.yen)}`) : `約${yen(g.e.yen)}の節約。${x.fee}`) : x.y], ['気持ち', x.m]].filter(([, t]) => t); };
+  return [['負担', g.loss], ['時間', x.h && (g.e.h ? `約${num(half(g.e.h) || .5)}時間の削減。` : '') + x.h], ['お金', fee ? (x.fee.includes('{円}') ? x.fee.replace('{円}', `約${yen(g.e.yen)}`) : `約${yen(g.e.yen)}の削減。${x.fee}`) : x.y], ['気持ち', x.m]].filter(([, t]) => t); };
 const result = () => {
   const E = estimate(), seen = new Set(['place']);
   for (const s of STEPS) for (const q of s.q) guidesOf(s, q).forEach(k => seen.add(k));
@@ -109,8 +109,9 @@ const result = () => {
   // 減らせる負担の大きい順。金額に直せないものは、その後ろに pri の順で並べる
   const care = now.filter(g => !E.by[g.k] && g.k !== 'place').map(g => ({...g, fx:g.fx || GAIN[g.k].h, e:{h:0, yen:g.k === 'ninni' && E.kouken ? EST.kouken : g.yen || 0}}));
   const big = (a, b) => worth(b.e) - worth(a.e); gain.sort(big); care.sort((a, b) => big(a, b) || a.pri - b.pri);
-  const week = [...gain, ...care].slice(0, 3), more = [...gain, ...care].filter(g => !week.includes(g)).sort(big).map(g => ({...g, gains:gainsOf(g)}));
-  return {who:S.who, date:new Date().toLocaleDateString('ja-JP', {year:'numeric', month:'long', day:'numeric'}), E, week, more, total:amount(week.filter(g => !g.fx).reduce((t, g) => ({h:t.h + g.e.h, yen:t.yen + g.e.yen}), {h:0, yen:0})),
+  const week = [...gain, ...care].slice(0, 3), more = [...gain, ...care].filter(g => !week.includes(g)).sort(big).map(g => ({...g, gains:gainsOf(g), time:mins(g.min)}));
+  week.forEach(g => g.time = mins(g.min));
+  return {who:S.who, weekTime:mins(week.reduce((t, g) => t + g.min, 0)), first:['first', 'work'].some(id => row(STEPS.at(-1), STEPS.at(-1).q.find(q => q.id === id)).state === 'yes'), date:new Date().toLocaleDateString('ja-JP', {year:'numeric', month:'long', day:'numeric'}), E, week, more, total:amount(week.filter(g => !g.fx).reduce((t, g) => ({h:t.h + g.e.h, yen:t.yen + g.e.yen}), {h:0, yen:0})),
     sections:STEPS.map(s => ({name:s.name, fu:s.fu, rows:s.q.map(q => row(s, q))})),
     iza:STEPS.flatMap(izaOf)};
 };
@@ -203,7 +204,7 @@ function totHtml(R) {
   if (!on.length) return '<p class="sub">印をつけたものの合計が、ここに出ます。</p>';
   return `<p class="sub">選んだ${on.length}つに、${mins(t.m)}ほどかけると</p><div class="r"><p class="sub">家族が探す時間</p><p>約<span class="num">${num(half(t.h))}</span>時間</p></div><div class="r"><p class="sub">家族が払う費用</p><p>${t.y ? `約<span class="num">${t.y >= 1e4 ? num(Math.round(t.y / 1e3) / 10) : num(t.y)}</span>${t.y >= 1e4 ? '万円' : '円'}` : '変わりません'}</p></div><p class="sub" style="margin-top:12px">が減る見込みです。時間も金額に直すと、あわせて約${yen(worth({h:t.h, yen:t.y}))}になります。</p><details style="margin-top:14px"><summary class="sub">計算の前提</summary>${BASIS}</details>`;
 }
-const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>毎月払いのサービスは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>電気・ガス・水道は、住む人がいなくなった後、家族が気づいて止めるまで${EST.util.months}か月分を払う前提です。1か月の平均額は${EST.util.items.map(u => `${u.t}${num(u.yen)}円`).join('、')}です（総務省 家計調査、2025年平均、二人以上の世帯）。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
+const BASIS = `<ul class="basis"><li>探す時間は、項目ごとに0.5〜2時間（合計${STEPS.flatMap(s => s.q).reduce((t, q) => t + (q.h || 0), 0)}時間）と置いた仮の値です。行政書士事務所が示す目安（相続手続き全体で30〜50時間、うち銀行・証券は10〜20時間）を参考にしています。</li><li>「ある」「ない」は全部、「わからない」は手がかりがあれば半分を、減らせる時間に数えます。</li><li>照会費用は、金融機関や会社の名前がわかれば払わずに済むものとして数えます（${CHECKED}時点の金額、各1回分）。</li><li>会員費・サブスクなどは、家族が気づいて解約するまで${EST.sub.months}か月分を払う前提です。月額の記入がないものは1件${num(EST.sub.fee)}円、件数がわからない時は${EST.sub.count}件と置いています。</li><li>電気・ガス・水道は、住む人がいなくなった後、家族が気づいて止めるまで${EST.util.months}か月分を払う前提です。1か月の平均額は${EST.util.items.map(u => `${u.t}${num(u.yen)}円`).join('、')}です（総務省 家計調査、2025年平均、二人以上の世帯）。</li><li>時間を金額に直す時は、1時間${num(EST.wage)}円（厚生労働省 毎月勤労統計、2026年9月速報の一般労働者）です。</li><li>かける時間も、仮の目安です。</li></ul>`;
 const bigNum = e => `<p class="big">${e.h ? `<span><small>約</small><b class="num" data-n="${half(e.h)}">0</b><small>時間</small></span>` : ''}${e.yen ? `<span><small>約</small><b class="num" data-n="${e.yen >= 1e4 ? Math.round(e.yen / 1e3) / 10 : e.yen}">0</b><small>${e.yen >= 1e4 ? '万円' : '円'}</small></span>` : ''}</p>`;
 const spent = () => S.sec >= 60 ? `${Math.round(S.sec / 60)}分` : '数分';
 const REV = [

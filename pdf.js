@@ -47,7 +47,13 @@ async function makePdf(R) {
   mincho(21, NAVY); d.text('いざの手がかりシート', L, 18);
   font(9, 0, SUB); d.text(`${R.who ? R.who + '　' : ''}作成日 ${R.date}`, L + W, 13, {align:'right'}); d.text('全部は書いてありません。探す時の出発点です。', L + W, 18, {align:'right'});
   y = 25;
-  text('家族の方へ　まず「わかっていること」に連絡し、「調べる必要があること」は後ろの窓口一覧で確認してください。', {size:9.5, c:SUB}); y += 1;
+  // 使い方。窓口一覧のページ番号は、一覧の位置が決まってから書き込む
+  mincho(12, NAVY); d.text('家族の方へ：この紙の使い方', L, y + 4); y += 7;
+  const how = (n, s) => { const y0 = y; text(`${n}.`, {size:9.5, b:1, c:NAVY}); y = y0; text(s, {x:L + 6, w:W - 6, size:9.5}); y += .6; };
+  how(1, R.first ? '下の「連絡先と置き場所」に書いてある人と、勤め先・団体に連絡します。' : 'まず、身近な家族に知らせます（連絡先は、まだ書かれていません）。');
+  how(2, '銀行や保険など、会社の名前が書いてある項目は、その会社に連絡します。必要な手続きは、窓口で教えてもらえます。');
+  const how3 = y, step3 = p => how(3, `「要確認」「未記入」の項目は、書いてある手がかりや置き場所から探します。見つからない時は、${p}ページからの「いざの時に使える窓口」に相談します。`);
+  y += height(`「要確認」「未記入」の項目は、書いてある手がかりや置き場所から探します。見つからない時は、0ページからの「いざの時に使える窓口」に相談します。`, 9.5, W - 6) + 2.6;
   for (const s of [R.sections.at(-1), R.sections.at(-2), ...R.sections.slice(0, -2)]) {
     need(24); mincho(12, NAVY); d.text(s.name, L, y + 4); font(8.5, 0, SUB); d.text(s.fu, L + W, y + 4, {align:'right'});
     y += 6; d.setDrawColor(NAVY); d.setLineWidth(.3); d.line(L, y, L + W, y); y += 1.5;
@@ -78,6 +84,7 @@ async function makePdf(R) {
   // 家族へ
   y += 6; if (y > 190) { d.addPage(); y = 18; }
   h2('家族の方へ：いざの時に使える窓口', `制度の条件・費用は${CHECKED}時点`);
+  { const y0 = y, p = d.getNumberOfPages(); d.setPage(1); y = how3; step3(p); d.setPage(p); y = y0; }
   for (const g of R.iza) {
     need(12 + height(g.b, 9, W - 7) + (g.cost || g.limit ? 5 : 0) + (g.url ? 4.4 : 0));   // 出典だけが次のページに送られないようにする
     d.setFillColor(ORG); d.circle(L + 2, y + 2, 1.2, 'F');
@@ -91,20 +98,19 @@ async function makePdf(R) {
   y += 3; if (y > 215) { d.addPage(); y = 18; }
   const gains = g => g.gains.map(([l, t]) => `${l}：${t}`).join('\n');   // 家族への効果
   const item = (g, right) => {
-    need(8 + height(g.b, 9, W - 7) + (g.gains ? height(gains(g), 8.5, W - 7) : g.loss ? 5 : 0));
+    need(13 + height(g.b, 9, W - 7) + (g.gains ? height(gains(g), 8.5, W - 7) : g.loss ? 5 : 0));
     d.setDrawColor(NAVY); d.setLineWidth(.25); d.rect(L, y + .5, 3.4, 3.4);
-    if (right) { font(8.5, 0, ORG); d.text(right, L + W, y + 3.4, {align:'right'}); }
-    text(g.t, {x:L + 7, w:W - 62, size:10, b:1}); text(g.b, {x:L + 7, w:W - 7, size:8.8});
+    text(g.t, {x:L + 7, w:W - 7, size:10, b:1}); text(right, {x:L + 7, w:W - 7, size:8.8, c:ORG}); text(g.b, {x:L + 7, w:W - 7, size:8.8});
     if (g.gains) text(gains(g), {x:L + 7, w:W - 7, size:8.5, c:ORG});
     if (g.loss && !g.gains) text(`減らせる負担：${g.loss}`, {x:L + 7, w:W - 7, size:8.5, c:ORG});
     if (g.ask) text(`相談先：${g.ask}`, {x:L + 7, w:W - 7, size:8.3, c:SUB}); link(g); y += 1.5;
   };
-  h2('ご本人へ：今週の3つ', R.total && `あわせて ${R.total}`);
-  for (const g of R.week) item(g, `${g.min}分ほど${g.fx || g.loss ? '' : ` → ${g.effect}`}`);
-  text('このシートの置き場所を、家族の1人に伝えてください。時間と金額は、仮の前提による試算です。', {size:8, c:SUB}); y += 3;
+  h2('ご本人へ：今週の3つ', R.total && `あわせて　かける時間${R.weekTime}ほど → ${R.total}の削減`);
+  for (const g of R.week) item(g, `かける時間${g.time}ほど${g.fx || g.loss ? '' : ` → ${g.effect}の削減`}`);
+  text('このシートの置き場所を、家族の1人に伝えてください。「削減」は、家族が探す時間と払う費用が減る見込みで、仮の前提による試算です。', {size:8, c:SUB}); y += 3;
   if (R.more.length) {
     h2('もっとしっかり準備したい人向け', '家族への効果が大きい順');
-    for (const g of R.more.slice(0, 3)) item(g, `かける時間 ${g.min}分ほど`);
+    for (const g of R.more.slice(0, 3)) item(g, `かける時間${g.time}ほど`);
     if (R.more.length > 3) { need(24); text('このほかに', {size:9.5, b:1}); y += 1; }
     for (const g of R.more.slice(3)) {
       need(6 + height(gains(g), 8.3, W - 7)); d.setDrawColor(NAVY); d.setLineWidth(.25); d.rect(L, y + .5, 3, 3);
